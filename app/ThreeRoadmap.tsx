@@ -5,18 +5,39 @@ import * as THREE from "three";
 import { ProjectChapterCard, ProjectDetailDialog } from "./ProjectDetails";
 import { projects } from "./projectData";
 
-const nodePositions = [
-  new THREE.Vector3(1.3, 2.95, 0.15),
-  new THREE.Vector3(3.35, 1.72, -0.35),
-  new THREE.Vector3(1.45, 0.5, 0.05),
-  new THREE.Vector3(3.5, -0.72, 0.4),
-  new THREE.Vector3(1.3, -1.94, -0.2),
-  new THREE.Vector3(3.6, -3.16, 0.15),
-  new THREE.Vector3(1.45, -4.38, -0.05),
-  new THREE.Vector3(3.55, -5.6, 0.2),
-  new THREE.Vector3(1.4, -6.82, -0.1),
-  new THREE.Vector3(3.6, -8.04, 0.1),
+const nodeLayout: Array<[number, number, number]> = [
+  [1.3, 2.95, 0.15],
+  [3.35, 1.72, -0.35],
+  [1.45, 0.5, 0.05],
+  [3.5, -0.72, 0.4],
+  [1.3, -1.94, -0.2],
+  [3.6, -3.16, 0.15],
+  [1.45, -4.38, -0.05],
+  [3.55, -5.6, 0.2],
+  [1.4, -6.82, -0.1],
+  [3.6, -8.04, 0.1],
 ];
+const nodePositions = projects.map((_, index) => {
+  const [x, y, z] = nodeLayout[index % nodeLayout.length];
+  const layoutCycle = Math.floor(index / nodeLayout.length);
+  return new THREE.Vector3(x, y - layoutCycle * 1.22 * nodeLayout.length, z);
+});
+
+const cardRotationPattern = [
+  new THREE.Euler(-0.04, -0.18, -0.035),
+  new THREE.Euler(0.04, 0.16, 0.045),
+  new THREE.Euler(-0.03, -0.13, -0.025),
+  new THREE.Euler(0.035, 0.12, 0.035),
+  new THREE.Euler(-0.025, -0.15, -0.03),
+  new THREE.Euler(0.03, 0.14, 0.03),
+  new THREE.Euler(-0.035, -0.12, -0.025),
+  new THREE.Euler(0.03, 0.13, 0.035),
+  new THREE.Euler(-0.03, -0.14, -0.03),
+  new THREE.Euler(0.035, 0.15, 0.03),
+];
+const cardRotations = projects.map((_, index) =>
+  cardRotationPattern[index % cardRotationPattern.length].clone(),
+);
 
 function createProjectTexture(project: (typeof projects)[number], index: number) {
   const surface = document.createElement("canvas");
@@ -88,28 +109,33 @@ export function ThreeRoadmap() {
   const sceneRef = useRef<HTMLDivElement>(null);
   const chapterRefs = useRef<Array<HTMLElement | null>>([]);
   const activeRef = useRef(0);
+  const focusedProjectRef = useRef<number | null>(null);
   const [active, setActive] = useState(0);
   const [focusedProject, setFocusedProject] = useState<number | null>(null);
   const [selectedProject, setSelectedProject] = useState<number | null>(null);
   const closeProject = useCallback(() => setSelectedProject(null), []);
 
-  const selectSceneProject = useCallback((projectIndex: number) => {
+  const focusProjectCard = useCallback((
+    projectIndex: number,
+    behavior: ScrollBehavior = "smooth",
+    moveFocus = true,
+  ) => {
     const next = Math.max(0, Math.min(projects.length - 1, projectIndex));
-    activeRef.current = next;
-    setActive(next);
-  }, []);
-
-  const focusProjectCard = useCallback((projectIndex: number, behavior: ScrollBehavior = "smooth") => {
-    const target = chapterRefs.current[projectIndex];
+    const target = chapterRefs.current[next];
     if (!target) return;
 
-    activeRef.current = projectIndex;
-    setActive(projectIndex);
-    setFocusedProject(projectIndex);
-    target.querySelector<HTMLElement>(".chapter-card")?.focus({ preventScroll: true });
+    activeRef.current = next;
+    focusedProjectRef.current = next;
+    setActive(next);
+    setFocusedProject(next);
+    if (moveFocus) target.querySelector<HTMLElement>(".chapter-card")?.focus({ preventScroll: true });
     target.scrollIntoView({ behavior, block: "center", inline: "nearest" });
-    window.history.replaceState(null, "", `#project-${projectIndex + 1}`);
+    window.history.replaceState(null, "", `#project-${next + 1}`);
   }, []);
+
+  const selectSceneProject = useCallback((projectIndex: number, behavior: ScrollBehavior = "smooth") => {
+    focusProjectCard(projectIndex, behavior, false);
+  }, [focusProjectCard]);
 
   useEffect(() => {
     const match = window.location.hash.match(/^#project-(\d+)$/);
@@ -124,16 +150,39 @@ export function ThreeRoadmap() {
     const chapters = chapterRefs.current.filter(Boolean) as HTMLElement[];
     const observer = new IntersectionObserver(
       (entries) => {
-        const visible = entries
-          .filter((entry) => entry.isIntersecting)
-          .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+        if (!entries.length) return;
 
-        if (!visible) return;
-        const next = Number((visible.target as HTMLElement).dataset.step ?? 0);
+        const viewportCenterX = window.innerWidth / 2;
+        const viewportCenterY = window.innerHeight / 2;
+        const visible = chapters.map((chapter, index) => {
+          const rect = chapter.getBoundingClientRect();
+          const width = Math.max(0, Math.min(rect.right, window.innerWidth) - Math.max(rect.left, 0));
+          const height = Math.max(0, Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0));
+          const ratio = rect.width > 0 && rect.height > 0 ? (width * height) / (rect.width * rect.height) : 0;
+          const distance = Math.hypot(
+            (rect.left + rect.right) / 2 - viewportCenterX,
+            (rect.top + rect.bottom) / 2 - viewportCenterY,
+          );
+          return { index, ratio, distance };
+        }).filter((chapter) => chapter.ratio > 0);
+
+        if (!visible.length) return;
+
+        const focused = visible.find((chapter) =>
+          chapter.index === focusedProjectRef.current && chapter.ratio >= 0.18,
+        );
+        const next = focused?.index ?? visible.sort((a, b) =>
+          b.ratio - a.ratio || a.distance - b.distance || a.index - b.index,
+        )[0].index;
+
+        if (!focused && focusedProjectRef.current !== null) {
+          focusedProjectRef.current = null;
+          setFocusedProject(null);
+        }
         activeRef.current = next;
         setActive(next);
       },
-      { threshold: [0.3, 0.55, 0.75], rootMargin: "-12% 0px -22%" },
+      { threshold: [0, 0.18, 0.3, 0.55, 0.75], rootMargin: "-12% 0px -22%" },
     );
 
     chapters.forEach((chapter) => observer.observe(chapter));
@@ -189,18 +238,6 @@ export function ThreeRoadmap() {
       side: THREE.DoubleSide,
       depthWrite: false,
     });
-    const cardRotations = [
-      new THREE.Euler(-0.04, -0.18, -0.035),
-      new THREE.Euler(0.04, 0.16, 0.045),
-      new THREE.Euler(-0.03, -0.13, -0.025),
-      new THREE.Euler(0.035, 0.12, 0.035),
-      new THREE.Euler(-0.025, -0.15, -0.03),
-      new THREE.Euler(0.03, 0.14, 0.03),
-      new THREE.Euler(-0.035, -0.12, -0.025),
-      new THREE.Euler(0.03, 0.13, 0.035),
-      new THREE.Euler(-0.03, -0.14, -0.03),
-      new THREE.Euler(0.035, 0.15, 0.03),
-    ];
     const cardFaces: THREE.Mesh[] = [];
     const cards: Array<{
       group: THREE.Group;
@@ -278,6 +315,7 @@ export function ThreeRoadmap() {
     let pointerY = 0;
     let hoveredProject: number | null = null;
     let wheelAccumulator = 0;
+    let wheelDirection = 0;
     let lastWheelStep = 0;
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
@@ -320,11 +358,15 @@ export function ThreeRoadmap() {
       if (!direction || !canMove) return;
 
       event.preventDefault();
+      if (direction !== wheelDirection) {
+        wheelAccumulator = 0;
+        wheelDirection = direction;
+      }
       wheelAccumulator += event.deltaY;
       const now = window.performance.now();
       if (Math.abs(wheelAccumulator) < 32 || now - lastWheelStep < 220) return;
 
-      selectSceneProject(current + direction);
+      selectSceneProject(current + direction, reduceMotion ? "auto" : "smooth");
       wheelAccumulator = 0;
       lastWheelStep = now;
     };
