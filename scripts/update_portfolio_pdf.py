@@ -40,6 +40,62 @@ NAVY = HexColor("#20384C")
 BLUE = HexColor("#2059A1")
 WHITE = HexColor("#FFFFFF")
 
+PROJECT_GALLERIES = {
+    7: [
+        ("claimvision-ai/01-dashboard.png", "Claims dashboard"),
+        ("claimvision-ai/03-ai-insights.png", "AI-assisted insights"),
+        ("claimvision-ai/04-primary-damage.png", "Primary damage analysis"),
+    ],
+    8: [
+        ("vehicle-anomaly/02-dashboard-anomaly.png", "Fleet anomaly dashboard"),
+        ("vehicle-anomaly/03-anomaly-logs.png", "Anomaly logs"),
+        ("vehicle-anomaly/06-telemetry-vh103.png", "Live vehicle telemetry"),
+    ],
+}
+
+
+def draw_project_gallery(pdf: canvas.Canvas, page_width: float, project_number: int) -> None:
+    """Replace the single screenshot with three project-specific screenshots."""
+    gallery = PROJECT_GALLERIES.get(project_number)
+    if not gallery:
+        return
+
+    # Cover the original screenshot while keeping its section heading and footer.
+    pdf.setFillColor(WHITE)
+    pdf.rect(64, 96, page_width - 128, 285, fill=1, stroke=0)
+
+    card_width = 230
+    card_height = 130
+    image_width = card_width - 10
+    image_height = 104
+    positions = [(70, 241), (312, 241), (191, 101)]
+
+    for (relative_path, caption), (x, y) in zip(gallery, positions):
+        pdf.setFillColor(WHITE)
+        pdf.setStrokeColor(HexColor("#D6E0E8"))
+        pdf.setLineWidth(0.7)
+        pdf.roundRect(x, y, card_width, card_height, 4, fill=1, stroke=1)
+
+        image_path = ROOT / "public" / "projects" / relative_path
+        if not image_path.is_file():
+            raise FileNotFoundError(f"Missing project screenshot: {image_path}")
+        pdf.setFillColor(HexColor("#F3F6F8"))
+        pdf.rect(x + 5, y + 18, image_width, image_height + 2, fill=1, stroke=0)
+        pdf.drawImage(
+            str(image_path),
+            x + 5,
+            y + 20,
+            width=image_width,
+            height=image_height,
+            preserveAspectRatio=True,
+            anchor="c",
+            mask="auto",
+        )
+
+        pdf.setFillColor(NAVY)
+        pdf.setFont("Times-Bold", 8.5)
+        pdf.drawString(x + 7, y + 6, caption)
+
 
 def make_overlay(page_width: float, page_height: float, title: str, number: int) -> BytesIO:
     """Draw corrected title, page number, and footer over an existing case study."""
@@ -69,6 +125,8 @@ def make_overlay(page_width: float, page_height: float, title: str, number: int)
     pdf.setFillColor(HexColor("#66717A"))
     pdf.setFont("Times-Roman", 8)
     pdf.drawRightString(page_width - 34, 36.5, f"Project {number:02d} / {len(PROJECT_TITLES)}")
+
+    draw_project_gallery(pdf, page_width, number)
 
     pdf.save()
     stream.seek(0)
