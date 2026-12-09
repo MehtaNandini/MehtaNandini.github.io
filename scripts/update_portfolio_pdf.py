@@ -9,6 +9,8 @@ from pathlib import Path
 from pypdf import PdfReader, PdfWriter
 from reportlab.lib.colors import HexColor
 from reportlab.pdfbase.pdfmetrics import stringWidth
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.utils import simpleSplit
 from reportlab.pdfgen import canvas
 
 
@@ -39,6 +41,7 @@ PANEL = HexColor("#EEF3F7")
 NAVY = HexColor("#20384C")
 BLUE = HexColor("#2059A1")
 WHITE = HexColor("#FFFFFF")
+MUTED = HexColor("#596779")
 
 PROJECT_GALLERIES = {
     7: [
@@ -95,6 +98,123 @@ def draw_project_gallery(pdf: canvas.Canvas, page_width: float, project_number: 
         pdf.setFillColor(NAVY)
         pdf.setFont("Times-Bold", 8.5)
         pdf.drawString(x + 7, y + 6, caption)
+
+
+def make_cover() -> BytesIO:
+    """Restore the portfolio introduction shown on the original cover page."""
+    stream = BytesIO()
+    page_width, page_height = letter
+    pdf = canvas.Canvas(stream, pagesize=letter, pageCompression=1)
+
+    left = 38
+    right = page_width - 38
+    available_width = right - left
+
+    pdf.setFillColor(NAVY)
+    pdf.setFont("Times-Bold", 36)
+    pdf.drawString(left, page_height - 82, "NANDINI MEHTA")
+
+    pdf.setFillColor(HexColor("#111111"))
+    pdf.setFont("Times-Bold", 15)
+    pdf.drawString(left, page_height - 107, "SOFTWARE ENGINEERING PORTFOLIO")
+
+    contacts = [
+        ("mehtanandini.github.io", "https://mehtanandini.github.io/"),
+        ("GitHub", "https://github.com/mehtanandini"),
+        ("LinkedIn", "https://www.linkedin.com/in/mehtanandini"),
+        ("nandimehta2204@gmail.com", "mailto:nandimehta2204@gmail.com"),
+        ("+49 1763 4668 019", "tel:+4917634668019"),
+    ]
+    contact_font_size = 10.5
+    separator = "   |   "
+    line_width = sum(stringWidth(label, "Times-Roman", contact_font_size) for label, _ in contacts)
+    line_width += stringWidth(separator, "Times-Roman", contact_font_size) * (len(contacts) - 1)
+    if line_width > available_width:
+        contact_font_size *= available_width / line_width
+
+    x = left
+    contact_y = page_height - 130
+    for index, (label, destination) in enumerate(contacts):
+        pdf.setFillColor(BLUE)
+        pdf.setFont("Times-Roman", contact_font_size)
+        width = stringWidth(label, "Times-Roman", contact_font_size)
+        pdf.drawString(x, contact_y, label)
+        pdf.setStrokeColor(BLUE)
+        pdf.setLineWidth(0.45)
+        pdf.line(x, contact_y - 1.5, x + width, contact_y - 1.5)
+        pdf.linkURL(destination, (x, contact_y - 2, x + width, contact_y + contact_font_size), relative=0)
+        x += width
+        if index < len(contacts) - 1:
+            pdf.setFillColor(HexColor("#111111"))
+            pdf.setFont("Times-Roman", contact_font_size)
+            pdf.drawString(x, contact_y, separator)
+            x += stringWidth(separator, "Times-Roman", contact_font_size)
+
+    rule_y = page_height - 154
+    pdf.setStrokeColor(BLUE)
+    pdf.setLineWidth(1.35)
+    pdf.line(left, rule_y, right, rule_y)
+
+    headline = "Software systems built for reliability, traceability and measurable outcomes."
+    headline_size = 21
+    while stringWidth(headline, "Times-Bold", headline_size) > available_width:
+        headline_size -= 0.25
+    pdf.setFillColor(NAVY)
+    pdf.setFont("Times-Bold", headline_size)
+    headline_y = rule_y - 25
+    pdf.drawString(left, headline_y, headline)
+
+    introduction = (
+        "This portfolio highlights selected work across backend services, full stack applications, "
+        "data engineering, applied AI, automated testing, CI/CD, monitoring, high volume data "
+        "workflows and production focused software development."
+    )
+    body_font_size = 11
+    leading = 18
+    pdf.setFillColor(MUTED)
+    pdf.setFont("Times-Roman", body_font_size)
+    body_y = headline_y - 24
+    for line in simpleSplit(introduction, "Times-Roman", body_font_size, available_width):
+        pdf.drawString(left, body_y, line)
+        body_y -= leading
+
+    index_heading_y = body_y - 30
+    pdf.setFillColor(BLUE)
+    pdf.setFont("Times-Bold", 10)
+    pdf.drawString(left, index_heading_y, "PROJECT INDEX")
+    pdf.setStrokeColor(BLUE)
+    pdf.setLineWidth(0.9)
+    pdf.line(left, index_heading_y - 6, right, index_heading_y - 6)
+
+    row_height = 22
+    first_row_top = index_heading_y - 12
+    for index, title in enumerate(PROJECT_TITLES):
+        row_top = first_row_top - index * row_height
+        row_bottom = row_top - row_height + 1
+        if index % 2 == 0:
+            pdf.setFillColor(HexColor("#F3F6F8"))
+            pdf.rect(left, row_bottom, available_width, row_height, fill=1, stroke=0)
+        pdf.setFillColor(BLUE)
+        pdf.setFont("Times-Bold", 9.5)
+        pdf.drawString(left + 8, row_bottom + 7, f"{index + 1:02d}")
+        pdf.setFillColor(NAVY)
+        pdf.setFont("Times-Roman", 9.5)
+        pdf.drawString(left + 38, row_bottom + 7, title)
+        pdf.setFillColor(MUTED)
+        pdf.setFont("Times-Roman", 9)
+        pdf.drawRightString(right - 8, row_bottom + 7, f"{index + 2:02d}")
+
+    pdf.setStrokeColor(HexColor("#D1D8E0"))
+    pdf.setLineWidth(0.7)
+    pdf.line(left, 42, right, 42)
+    pdf.setFillColor(MUTED)
+    pdf.setFont("Times-Roman", 8.5)
+    pdf.drawString(left, 29, "Nandini Mehta | Software Engineering Portfolio")
+    pdf.drawRightString(right, 29, f"{len(PROJECT_TITLES)} PROJECT CASE STUDIES")
+
+    pdf.save()
+    stream.seek(0)
+    return stream
 
 
 def make_overlay(page_width: float, page_height: float, title: str, number: int) -> BytesIO:
@@ -156,31 +276,39 @@ def make_closing_overlay(page_width: float, page_height: float) -> BytesIO:
     return stream
 
 
-def source_page_indices(page_count: int) -> tuple[list[int], int]:
+def source_page_indices(page_count: int) -> tuple[list[int], int, bool]:
     if page_count == 15:
-        return ROADMAP_ORDER_IN_15_PAGE_PDF, 14
+        return ROADMAP_ORDER_IN_15_PAGE_PDF, 14, True
     if page_count == 12:
         # Already reordered: eleven projects followed by the closing profile.
-        return list(range(11)), 11
-    raise ValueError(f"Expected a 15-page source PDF or a 12-page updated PDF; found {page_count} pages")
+        return list(range(11)), 11, False
+    if page_count == 13:
+        # Cover, eleven projects, and the closing profile.
+        return list(range(1, 12)), 12, False
+    raise ValueError(f"Expected a 15-page source PDF or a 12/13-page updated PDF; found {page_count} pages")
 
 
 def build_portfolio(source_path: Path, output_path: Path) -> None:
     source = PdfReader(str(source_path))
-    project_indices, closing_index = source_page_indices(len(source.pages))
+    project_indices, closing_index, needs_project_overlays = source_page_indices(len(source.pages))
     writer = PdfWriter()
+    writer.add_page(PdfReader(make_cover()).pages[0])
 
     for number, (page_index, title) in enumerate(zip(project_indices, PROJECT_TITLES), start=1):
         page = source.pages[page_index]
-        overlay = PdfReader(make_overlay(float(page.mediabox.width), float(page.mediabox.height), title, number)).pages[0]
-        page.merge_page(overlay)
+        if needs_project_overlays:
+            overlay = PdfReader(
+                make_overlay(float(page.mediabox.width), float(page.mediabox.height), title, number)
+            ).pages[0]
+            page.merge_page(overlay)
         writer.add_page(page)
 
     closing_page = source.pages[closing_index]
-    closing_overlay = PdfReader(
-        make_closing_overlay(float(closing_page.mediabox.width), float(closing_page.mediabox.height))
-    ).pages[0]
-    closing_page.merge_page(closing_overlay)
+    if needs_project_overlays:
+        closing_overlay = PdfReader(
+            make_closing_overlay(float(closing_page.mediabox.width), float(closing_page.mediabox.height))
+        ).pages[0]
+        closing_page.merge_page(closing_overlay)
     writer.add_page(closing_page)
 
     writer.add_metadata({
@@ -194,11 +322,14 @@ def build_portfolio(source_path: Path, output_path: Path) -> None:
         writer.write(output)
 
     result = PdfReader(str(output_path))
-    if len(result.pages) != 12:
-        raise RuntimeError(f"Expected 12 output pages; found {len(result.pages)}")
-    for number, (page, expected_title) in enumerate(zip(result.pages, PROJECT_TITLES), start=1):
+    if len(result.pages) != 13:
+        raise RuntimeError(f"Expected 13 output pages; found {len(result.pages)}")
+    for number, (page, expected_title) in enumerate(zip(result.pages[1:12], PROJECT_TITLES), start=1):
         if expected_title not in (page.extract_text() or ""):
             raise RuntimeError(f"Output project {number} is missing the expected title: {expected_title}")
+    cover_text = result.pages[0].extract_text() or ""
+    if "NANDINI MEHTA" not in cover_text or "Software systems built for reliability" not in cover_text:
+        raise RuntimeError("The output cover page is missing the portfolio introduction")
 
 
 if __name__ == "__main__":
